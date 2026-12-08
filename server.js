@@ -1,59 +1,37 @@
-require("dotenv").config();
 
-const express = require("express");
-const helmet = require("helmet");
-const rateLimit = require("express-rate-limit");
-const path = require("path");
-const fs = require("fs");
-const { Resend } = require("resend");
+const form = document.getElementById("demoForm");
+const message = document.getElementById("message");
 
-const app = express();
-const PORT = Number(process.env.PORT || 3000);
-const NOTIFY_TO = process.env.NOTIFY_TO || "nakaloko63@gmail.com";
-const EMAIL_FROM = process.env.EMAIL_FROM || "SnapTracker Demo <onboarding@resend.dev>";
-const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
 
-const dataDir = path.join(__dirname, "data");
-const eventsFile = path.join(dataDir, "events.json");
-fs.mkdirSync(dataDir, { recursive: true });
-if (!fs.existsSync(eventsFile)) fs.writeFileSync(eventsFile, "[]");
+  const displayName = document
+    .getElementById("displayName").value.trim();
 
-function readEvents() {
-  try { return JSON.parse(fs.readFileSync(eventsFile, "utf8")); }
-  catch { return []; }
-}
-function writeEvent(event) {
-  const events = readEvents();
-  events.unshift(event);
-  fs.writeFileSync(eventsFile, JSON.stringify(events.slice(0, 500), null, 2));
-}
-function safeText(value, max = 80) {
-  return String(value || "").replace(/[<>]/g, "").trim().slice(0, max);
-}
-async function notify(subject, html) {
-  if (!resend) {
-    console.warn("Email not sent: configure RESEND_API_KEY in .env");
+  if (!displayName) {
+    message.textContent = "Enter a demo username.";
     return;
   }
-  try {
-    await resend.emails.send({ from: EMAIL_FROM, to: [NOTIFY_TO], subject, html });
-  } catch (error) {
-    console.error("Email notification failed:", error.message);
-  }
-}
 
-app.use(helmet({
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      styleSrc: ["'self'", "'unsafe-inline'"],
-      scriptSrc: ["'self'"],
-      imgSrc: ["'self'", "data:"],
-      connectSrc: ["'self'"],
-      objectSrc: ["'none'"],
-      frameAncestors: ["'none'"]
-    }
+  try {
+    const response = await fetch("/api/demo-submit", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        displayName,
+        consent: true
+      })
+    });
+
+    const result = await response.json();
+    message.textContent = result.message || "Demo submitted!";
+  } catch {
+    message.textContent = "Something went wrong.";
   }
+});
+
 }));
 app.use(express.json({ limit: "10kb" }));
 app.use(express.static(path.join(__dirname, "public")));
