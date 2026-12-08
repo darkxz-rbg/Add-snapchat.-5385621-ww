@@ -1,6 +1,6 @@
 # SnapTracker Demo
 
-A mobile-friendly, Snapchat-inspired **independent demo**. It does not authenticate with Snapchat and must not be used to collect real Snapchat passwords, recovery codes, or tokens.
+A mobile-friendly, Snapchat-inspired **addme**. It does  authenticate with Snapchat and must  be used to collect real Snapchat passwords, recovery codes, or tokens.
 
 ## What it does
 
