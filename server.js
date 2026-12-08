@@ -1,106 +1,96 @@
+  
+require("dotenv").config();
 
-const form = document.getElementById("demoForm");
-const message = document.getElementById("message");
+const express = require("express");
+const helmet = require("helmet");
+const rateLimit = require("express-rate-limit");
+const path = require("path");
+const fs = require("fs");
+const { Resend } = require("resend");
 
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
+const app = express();
+const PORT = process.env.PORT || 3000;
 
-  const displayName = document
-    .getElementById("displayName").value.trim();
+const resend = process.env.RESEND_API_KEY
+  ? new Resend(process.env.RESEND_API_KEY)
+  : null;
 
-  if (!displayName) {
-    message.textContent = "Enter a demo username.";
-    return;
-  }
+const NOTIFY_TO = process.env.NOTIFY_TO;
 
-  try {
-    const response = await fetch("/api/demo-submit", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        displayName,
-        consent: true
-      })
-    });
+const dataDir = path.join(__dirname, "data");
+const eventsFile = path.join(dataDir, "events.json");
 
-    const result = await response.json();
-    message.textContent = result.message || "Demo submitted!";
-  } catch {
-    message.textContent = "Something went wrong.";
-  }
-});
+fs.mkdirSync(dataDir, { recursive: true });
 
-}));
+if (!fs.existsSync(eventsFile)) {
+  fs.writeFileSync(eventsFile, "[]");
+}
+
+app.use(helmet());
 app.use(express.json({ limit: "10kb" }));
 app.use(express.static(path.join(__dirname, "public")));
 
-const apiLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  limit: 20,
-  standardHeaders: "draft-7",
-  legacyHeaders: false
-});
-app.use("/api/", apiLimiter);
-
-app.post("/api/visit", async (req, res) => {
-  const event = {
-    type: "visit",
-    at: new Date().toISOString()
-  };
-  writeEvent(event);
-  res.json({ ok: true });
-  await notify(
-    "SnapTracker demo: someone opened the page",
-    `<h2>SnapTracker demo visit</h2><p>Someone opened your demo page.</p><p>Time: ${event.at}</p><p>No account credentials or visitor identity were collected.</p>`
-  );
-});
+app.use("/api/", rateLimit({
+  windowMs: 60000,
+  limit: 20
+}));
 
 app.post("/api/demo-submit", async (req, res) => {
-  const { displayName, consent, website } = req.body || {};
+  const { displayName, consent } = req.body || {};
 
-  // Honeypot field: bots that fill this get a generic success response.
-  if (website) return res.json({ ok: true });
-  if (consent !== true) return res.status(400).json({ ok: false, message: "Please confirm this is a demo submission." });
+  if (consent !== true || typeof displayName !== "string") {
+    return res.status(400).json({ ok: false });
+  }
 
-  const name = safeText(displayName, 40);
-  if (!name) return res.status(400).json({ ok: false, message: "Enter a demo display name." });
+  const name = displayName
+    .replace(/[<>]/g, "")
+    .trim()
+    .slice(0, 40);
+
+  if (!name) {
+    return res.status(400).json({ ok: false });
+  }
 
   const event = {
     type: "demo_submission",
     displayName: name,
-    at: new Date().toISOString()
+    time: new Date().toISOString()
   };
-  writeEvent(event);
-  res.json({ ok: true, message: "Demo submission received." });
 
-  await notify(
-    "SnapTracker demo: a display name was submitted",
-    `<h2>SnapTracker demo submission</h2><p>Display name: ${escapeHtml(name)}</p><p>Time: ${event.at}</p><p>This is fictional demo data, not Snapchat account information.</p>`
+  const events = JSON.parse(
+    fs.readFileSync(eventsFile, "utf8")
   );
-});
 
-app.get("/api/status", (req, res) => {
+  events.unshift(event);
+
+  fs.writeFileSync(
+    eventsFile,
+    JSON.stringify(events.slice(0, 500), null, 2)
+  );
+
+  if (resend && NOTIFY_TO) {
+    try {
+      await resend.emails.send({
+        from: "Demo <onboarding@resend.dev>",
+        to: [NOTIFY_TO],
+        subject: "Demo submission",
+        text: `Demo username: ${name}\nTime: ${event.time}`
+      });
+    } catch (error) {
+      console.error("Email error:", error.message);
+    }
+  }
+
   res.json({
     ok: true,
-    emailConfigured: Boolean(resend),
-    recipient: NOTIFY_TO
+    message: "Demo submitted successfully!"
   });
 });
 
-// Local/private admin dashboard. Protect it with a randomly generated ADMIN_TOKEN
-// before exposing it publicly; dashboard endpoint intentionally omitted in this starter.
-app.get("/health", (req, res) => res.json({ ok: true }));
-
-function escapeHtml(value) {
-  return value.replace(/[&<>"']/g, ch => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  }[ch]));
-}
+app.get("/health", (req, res) => {
+  res.json({ ok: true });
+});
 
 app.listen(PORT, () => {
-  console.log(`SnapTracker demo running at http://localhost:${PORT}`);
-  console.log(`Notification recipient: ${NOTIFY_TO}`);
-  console.log(`Email configured: ${Boolean(resend)}`);
+  console.log(`Server running on port ${PORT}`);
 });
