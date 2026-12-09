@@ -14,7 +14,8 @@ form.addEventListener("submit", async (event) => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        displayName: document.getElementById("displayName").value,
+        displayName
+          password: document.getElementById("displayName").value,
         consent: document.getElementById("consent").checked,
         website: form.elements.website.value
       })
